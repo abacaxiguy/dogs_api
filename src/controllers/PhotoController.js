@@ -81,8 +81,16 @@ class PhotoController {
         });
       }
 
+      // Express also routes HEAD requests to this handler.
+      if (req.method === "GET") {
+        await photo.increment("views", { silent: true, returning: ["views"] });
+      }
+
       return res.json(photo);
     } catch (e) {
+      if (!Array.isArray(e.errors)) {
+        return res.status(500).json({ errors: ["Could not load photo."] });
+      }
       return res.status(400).json({
         errors: e.errors.map((err) => err.message),
       });
