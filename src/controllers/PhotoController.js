@@ -4,7 +4,7 @@ import Sequelize from "sequelize";
 
 import Photo from "../models/Photo";
 import Comment from "../models/Comment";
-import multerConfig from "../config/multerConfig";
+import multerConfig, { cloudinary } from "../config/multerConfig";
 
 const upload = multer(multerConfig).single("src");
 
@@ -122,39 +122,55 @@ class PhotoController {
   }
 
   store(req, res) {
+    const username = req.userUsername;
+    if (!username) {
+      return res.status(400).json({ errors: ["Login required."] });
+    }
+
     return upload(req, res, async (error) => {
       if (error) {
         return res.status(400).json({
           errors: [error.code],
         });
       }
+      if (!req.file) {
+        return res.status(400).json({ errors: ["Missing photo."] });
+      }
+
+      const { title, weight, age } = req.body;
+      let photo;
       try {
-        const { title, weight, age } = req.body;
-        const username = req.userUsername;
-        const src = req.file.path;
-
-        if (!username) {
-          return res.status(400).json({
-            errors: ["Login required."],
-          });
-        }
-
-        const photo = await Photo.create({
+        photo = await Photo.create({
           author: username,
           date: Date.now(),
           title,
-          src,
+          src: req.file.path,
           weight,
           age,
         });
-
-        const { id, author, date, views, url } = photo;
-        return res.json({ id, author, title, weight, age, url, date, views });
       } catch (e) {
+        // Only validation failures tell us the photo was not saved.
+        if (!(e instanceof Sequelize.ValidationError)) {
+          return res.status(500).json({ errors: ["Unable to save photo."] });
+        }
+
+        // Multer's Cloudinary storage sets filename to the upload's public ID.
+        if (req.file.filename) {
+          try {
+            await cloudinary.uploader.destroy(req.file.filename, {
+              invalidate: true,
+            });
+          } catch (cleanupError) {
+            console.error("Failed to remove rejected photo", cleanupError.message);
+          }
+        }
         return res.status(400).json({
           errors: e.errors.map((err) => err.message),
         });
       }
+
+      const { id, author, date, views, url } = photo;
+      return res.json({ id, author, title, weight, age, url, date, views });
     });
   }
 }
